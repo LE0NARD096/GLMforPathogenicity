@@ -61,7 +61,7 @@ def compare_tools(df, title):
         if len(sub) < 10:
             continue
         print(f"\n--- {title}: {name}")
-        report("  DNABERT-2", sub.label, sub.pred, sub.prob)
+        report("  fine-tuned model", sub.label, sub.pred, sub.prob)
         for c in cols:
             report(f"  {c} (>= {tools[c]})", sub.label, (sub[c] >= tools[c]).astype(int), sub[c])
 
