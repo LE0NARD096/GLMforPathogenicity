@@ -22,5 +22,9 @@ matplotlib
 seaborn
 biopython
 
+# --- variant scores (CADD v1.7 remote tabix, MyVariant.info)
+pysam==0.24.1
+requests
+
 # --- notebooks
 ipykernel
