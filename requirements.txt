@@ -1,0 +1,26 @@
+# Environment for GLMforPathogenicity (DNABERT-2 fine-tuning on BRCA1/2 variants)
+# Python 3.11. Install with:
+#   pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu121
+#   pip uninstall -y triton   # DNABERT-2's remote code needs triton absent (falls back to PyTorch attention)
+
+# --- deep learning
+torch==2.5.1
+transformers==4.45.2      # keeps `evaluation_strategy=` and `Trainer(tokenizer=...)` used in train.py
+peft==0.13.2
+accelerate==1.0.1
+einops==0.8.0             # required by DNABERT-2 remote code
+huggingface_hub>=0.24,<0.27
+safetensors
+
+# --- data / stats / plots (SCRIPT/*.py, revision analyses)
+numpy<2
+pandas
+scipy
+scikit-learn
+statsmodels
+matplotlib
+seaborn
+biopython
+
+# --- notebooks
+ipykernel

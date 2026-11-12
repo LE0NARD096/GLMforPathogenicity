@@ -6,11 +6,10 @@ import json
 import logging
 from dataclasses import dataclass, field
 from typing import Union, Any, Dict, Sequence, Tuple, List, Optional
-from typing import Optional, Dict, Sequence, Tuple, List
 #import einops
 import torch
 import transformers
-import sklearn
+from sklearn import metrics as skm
 import numpy as np
 from torch.utils.data import Dataset
 
@@ -28,7 +27,8 @@ from peft import (
 
 @dataclass
 class ModelArguments:
-    model_name_or_path: Optional[str] = field(default="facebook/opt-125m")
+    model_name_or_path: Optional[str] = field(default="zhihan1996/DNABERT-2-117M")
+    model_revision: Optional[str] = field(default=None, metadata={"help": "HF Hub revision (commit hash) to pin the model/remote code"})
     use_lora: bool = field(default=False, metadata={"help": "whether to use LoRA"})
     lora_r: int = field(default=8, metadata={"help": "hidden dimension for LoRA"})
     lora_alpha: int = field(default=32, metadata={"help": "alpha for LoRA"})
@@ -56,7 +56,7 @@ class TrainingArguments(transformers.TrainingArguments):
     logging_steps: int = field(default=100)
     save_steps: int = field(default=100)
     eval_steps: int = field(default=100)
-    evaluation_strategy: str = field(default="steps"),
+    evaluation_strategy: str = field(default="steps")
     warmup_steps: int = field(default=50)
     weight_decay: float = field(default=0.01)
     learning_rate: float = field(default=1e-4)
@@ -142,14 +142,16 @@ class SupervisedDataset(Dataset):
             raise ValueError("Data format not supported.")
         
         if kmer != -1:
-            # only write file on the first process
-            if torch.distributed.get_rank() not in [0, -1]:
+            # only write file on the first process (rank is -1 when not running distributed)
+            distributed = torch.distributed.is_available() and torch.distributed.is_initialized()
+            rank = torch.distributed.get_rank() if distributed else -1
+            if rank not in [0, -1]:
                 torch.distributed.barrier()
 
             logging.warning(f"Using {kmer}-mer as input...")
             texts = load_or_generate_kmer(data_path, texts, kmer)
 
-            if torch.distributed.get_rank() == 0:
+            if rank == 0:
                 torch.distributed.barrier()
 
         output = tokenizer(
@@ -191,29 +193,45 @@ class DataCollatorForSupervisedDataset(object):
         )
 
 """
-Manually calculate the accuracy, f1, matthews_correlation, precision, recall with sklearn.
+Calculate accuracy, f1, matthews_correlation, precision, recall (macro-averaged, as in the paper)
+plus the confusion matrix, per-class sensitivity/specificity and ROC-AUC.
+
+Note: macro recall == balanced accuracy, which equals plain accuracy when the
+test set is class-balanced (this is why recall == accuracy in the paper tables).
 """
-def calculate_metric_with_sklearn(predictions: np.ndarray, labels: np.ndarray):
+def calculate_metric_with_sklearn(predictions: np.ndarray, labels: np.ndarray, probs: Optional[np.ndarray] = None):
     valid_mask = labels != -100  # Exclude padding tokens (assuming -100 is the padding token ID)
     valid_predictions = predictions[valid_mask]
     valid_labels = labels[valid_mask]
-    return {
-        "accuracy": sklearn.metrics.accuracy_score(valid_labels, valid_predictions),
-        "f1": sklearn.metrics.f1_score(
+    results = {
+        "accuracy": skm.accuracy_score(valid_labels, valid_predictions),
+        "f1": skm.f1_score(
             valid_labels, valid_predictions, average="macro", zero_division=0
         ),
-        "matthews_correlation": sklearn.metrics.matthews_corrcoef(
+        "matthews_correlation": skm.matthews_corrcoef(
             valid_labels, valid_predictions
         ),
-        "precision": sklearn.metrics.precision_score(
+        "precision": skm.precision_score(
             valid_labels, valid_predictions, average="macro", zero_division=0
         ),
-        "recall": sklearn.metrics.recall_score(
+        "recall": skm.recall_score(
             valid_labels, valid_predictions, average="macro", zero_division=0
         ),
     }
+    # binary task (0 = benign, 1 = pathogenic): confusion matrix and per-class rates
+    if set(np.unique(valid_labels)) <= {0, 1}:
+        tn, fp, fn, tp = skm.confusion_matrix(valid_labels, valid_predictions, labels=[0, 1]).ravel()
+        results.update({
+            "tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp),
+            "sensitivity": tp / (tp + fn) if (tp + fn) else 0.0,  # recall on pathogenic
+            "specificity": tn / (tn + fp) if (tn + fp) else 0.0,  # recall on benign
+        })
+        if probs is not None and len(np.unique(valid_labels)) == 2:
+            results["roc_auc"] = skm.roc_auc_score(valid_labels, probs[valid_mask][:, 1])
+    return results
 
 # from: https://discuss.huggingface.co/t/cuda-out-of-memory-when-using-trainer-with-compute-metrics/2941/13
+# Returns class probabilities (not argmax) so ROC-AUC and per-sequence scores can be computed.
 def preprocess_logits_for_metrics(logits:Union[torch.Tensor, Tuple[torch.Tensor, Any]], _):
     if isinstance(logits, tuple):  # Unpack logits if it's a tuple
         logits = logits[0]
@@ -222,15 +240,16 @@ def preprocess_logits_for_metrics(logits:Union[torch.Tensor, Tuple[torch.Tensor,
         # Reshape logits to 2D if needed
         logits = logits.reshape(-1, logits.shape[-1])
 
-    return torch.argmax(logits, dim=-1)
+    return torch.softmax(logits.float(), dim=-1)
 
 
 """
 Compute metrics used for huggingface trainer.
-""" 
+"""
 def compute_metrics(eval_pred):
-    predictions, labels = eval_pred
-    return calculate_metric_with_sklearn(predictions, labels)
+    probs, labels = eval_pred
+    predictions = np.argmax(probs, axis=-1)
+    return calculate_metric_with_sklearn(predictions, labels, probs)
 
 
 
@@ -238,9 +257,13 @@ def train():
     parser = transformers.HfArgumentParser((ModelArguments, DataArguments, TrainingArguments))
     model_args, data_args, training_args = parser.parse_args_into_dataclasses()
 
+    model_name = model_args.model_name_or_path
+    is_dnabert2 = "DNABERT-2" in model_name
+
     # load tokenizer
     tokenizer = transformers.AutoTokenizer.from_pretrained(
-        "zhihan1996/DNABERT-2-117M",
+        model_name,
+        revision=model_args.model_revision,
         cache_dir=training_args.cache_dir,
         model_max_length=training_args.model_max_length,
         padding_side="right",
@@ -265,12 +288,18 @@ def train():
                                      kmer=data_args.kmer)
     data_collator = DataCollatorForSupervisedDataset(tokenizer=tokenizer)
     
-# Load the standard configuration
-    config = BertConfig.from_pretrained("zhihan1996/DNABERT-2-117M", trust_remote_code=True, output_attentions=True, return_dict=True)
+    # Load the configuration: DNABERT-2 uses the standard transformers BertConfig
+    # (workaround used for the paper); other models use their own config.
+    config_cls = BertConfig if is_dnabert2 else transformers.AutoConfig
+    config = config_cls.from_pretrained(model_name, revision=model_args.model_revision,
+                                        cache_dir=training_args.cache_dir,
+                                        num_labels=train_dataset.num_labels,
+                                        trust_remote_code=True, output_attentions=True, return_dict=True)
 
-# Load the model with the standard configuration
     model = transformers.AutoModelForSequenceClassification.from_pretrained(
-        "zhihan1996/DNABERT-2-117M",
+        model_name,
+        revision=model_args.model_revision,
+        cache_dir=training_args.cache_dir,
         config=config,
         trust_remote_code=True
         )
@@ -307,10 +336,19 @@ def train():
     # get the evaluation results from trainer
     if training_args.eval_and_save_results:
         results_path = os.path.join(training_args.output_dir, "results", training_args.run_name)
-        results = trainer.evaluate(eval_dataset=test_dataset)
+        test_output = trainer.predict(test_dataset, metric_key_prefix="eval")
+        results = test_output.metrics
         os.makedirs(results_path, exist_ok=True)
         with open(os.path.join(results_path, "eval_results.json"), "w") as f:
-            json.dump(results, f)
+            json.dump(results, f, indent=2)
+
+        # per-sequence test predictions (row order = test.csv) for CIs and error analysis
+        probs = test_output.predictions
+        with open(os.path.join(results_path, "test_predictions.csv"), "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["index", "label", "predicted_class"] + [f"prob_{c}" for c in range(probs.shape[1])])
+            for i, (label, p) in enumerate(zip(test_output.label_ids, probs)):
+                writer.writerow([i, int(label), int(np.argmax(p))] + [f"{x:.6f}" for x in p])
 
 
 

@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+.conda/
+
+# Training outputs, checkpoints, logs
+output/
+outputs/
+runs/
+logs/
+wandb/
+*.ckpt
+*.safetensors
+*.bin
+*.out
+
+# Data (large / not redistributable)
+DATA/
+data/
+*_kmer.json
+
+# Windows download markers
+*:Zone.Identifier
