@@ -11,7 +11,12 @@ HARD = ["missense", "splice_region", "inframe_indel", "start_lost"]  # consequen
 
 def load_split(data_dir, annotation_csv):
     """Return {split: DataFrame(sequence, label, + annotation columns)} for a split directory.
-    Works for the original HF split and for the ones written by make_splits.py (split_manifest.csv)."""
+    Works for the original HF split, for the ones written by make_splits.py (split_manifest.csv) and
+    for self-annotated splits (<split>_annotation.csv, e.g. build_multigene_dataset.py)."""
+    if os.path.exists(os.path.join(data_dir, "train_annotation.csv")):
+        return {s: pd.concat([pd.read_csv(os.path.join(data_dir, f"{s}.csv")),
+                              pd.read_csv(os.path.join(data_dir, f"{s}_annotation.csv"), low_memory=False)
+                              .drop(columns="label")], axis=1) for s in ["train", "dev", "test"]}
     ann = pd.read_csv(annotation_csv, low_memory=False)
     manifest_path = os.path.join(data_dir, "split_manifest.csv")
     out = {}

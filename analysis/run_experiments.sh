@@ -15,7 +15,7 @@ run() {  # name, data dir, model args
     "$PY" "$TRAIN" "$@" --data_path "$data" --kmer -1 --model_max_length 512 \
         --per_device_train_batch_size 8 --per_device_eval_batch_size 16 --gradient_accumulation_steps 1 \
         --learning_rate 0.00001 --num_train_epochs 5 --warmup_steps 50 \
-        --evaluation_strategy steps --eval_steps 200 --save_steps 200 --logging_steps 200 --save_total_limit 2 \
+        --evaluation_strategy steps --eval_steps ${EVAL_STEPS:-200} --save_steps ${EVAL_STEPS:-200} --logging_steps ${EVAL_STEPS:-200} --save_total_limit 2 \
         --output_dir "$ROOT/runs/$name" --run_name "$name" --overwrite_output_dir True \
         --find_unused_parameters False --save_model True --seed 42 --report_to none \
         > "$ROOT/runs/$name.log" 2>&1
@@ -29,6 +29,8 @@ for r in "$@"; do
         block)     run split_block5kb      "$ROOT/data/split_block5kb" $DNABERT2 ;;
         noWT)      run ablation_noWT       "$ROOT/data/split_noWT"     $DNABERT2 ;;
         nt_random) run nt_v2_100m_random   "$ROOT/data/hf_glm_for_BRCA" $NT ;;
+        # 2.2x more training data: evaluate/save every 400 steps (~ same number of evaluations per epoch)
+        multigene) EVAL_STEPS=400 run split_position_multigene "$ROOT/data/split_position_multigene" $DNABERT2 ;;
         *) echo "unknown run $r" ;;
     esac
 done
