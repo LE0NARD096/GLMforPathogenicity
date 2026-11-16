@@ -15,6 +15,8 @@ or pass absolute paths.
 | 5 | `build_temporal_set.py` | Variants classified after the dataset (former VUS + new, ClinVar 2024-12 → current) | R2 #1-2, R3 |
 | 5 | `build_sge_set.py` | BRCA1 saturation genome editing (Findlay 2018, MaveDB `urn:mavedb:00000097-0-2`) | R1 #3 |
 | 3, 6 | `evaluate.py` | Metrics with bootstrap 95% CI, subgroup error analysis, comparison with tools on the same variants | R2 #5-6, R3 |
+| – | `figures.py` | Rebuttal figures (evaluation ladder, rule comparison, confidence triage, coverage, SGE) | all |
+| – | `case_studies.py` | In-silico saturation mutagenesis around selected variants vs training labels, CADD, SGE; position-vs-allele variance test | R1 #3, R2 |
 | – | `predict.py` | Inference with a fine-tuned model on any CSV of 500bp sequences | – |
 | – | `common.py` | Shared loaders, metrics, bootstrap | – |
 
