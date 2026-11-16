@@ -42,3 +42,29 @@ epochs: without WT windows the model does not learn the task at these hyperparam
 ## Step 6 – error analysis
 Subgroup tables (`*_subgroups.csv`): errors concentrate on canonical splice sites, synonymous,
 missense and "Likely" labels; predictions with p>0.9 or <0.1 are 0.956 accurate vs 0.619 otherwise.
+
+## Step 7 – multi-gene training (HBOC panel, position-grouped split)
+`build_multigene_dataset.py` + `run_experiments.sh multigene`: BRCA1/2 + ATM, BARD1, BRIP1, CDH1, CHEK2,
+NF1, PALB2, PTEN, RAD51C, RAD51D, STK11, TP53 (ClinVar 2024-12, ≥2 stars, 500bp, same WT protocol).
+Train 18,732 / dev 4,028 / test 4,035; BRCA test set identical to `split_position`.
+
+| Test set | BRCA-only model | Multi-gene model |
+|---|---|---|
+| BRCA1/2, all (1800) | 0.841 / AUC 0.928 | **0.873 / AUC 0.952** |
+| BRCA1/2, variants (1541) | 0.823 / 0.915 | **0.869 / 0.953** (McNemar p=1.6e-6) |
+| New genes, variants (2198) | – | 0.779 / 0.829 (nearest-label copy 0.629) |
+| Temporal (386) | 0.731 / 0.827 | 0.764 / 0.844 |
+| BRCA1 SGE, unseen non-INT SNVs (3198), AUC | 0.611 | 0.654 |
+| SGE splice_site / splice_region AUC | 0.409 / 0.608 | 0.621 / 0.693 |
+| SGE missense AUC (1732) | 0.596 | 0.562 |
+
+BRCA gains by class (`multigene_vs_brcaonly_by_consequence.csv`): splice_region +0.13, splice_site +0.09,
+frameshift +0.07, synonymous +0.05, missense +0.04, nonsense +0.03; WT windows −0.05.
+Gain over nearest-label copy grows with gene annotation (RAD51D +0.02, PTEN +0.02 … BRCA2 +0.28).
+The consequence rule still beats the model in every gene. Distance-to-nearest-training-variant
+stratification is uninformative: >95% of test variants are ≤50 bp from a training variant and the
+sparse remainder is deep-intronic benign (`multigene_by_distance.csv`).
+Case studies (`case_studies.py --run split_position_multigene`): C1 splice acceptor 0.007 → 0.69 (but
+via a regional rise, no splice-specific peak); R3 synonymous 0.50 → 0.29 with stop-gains now separated;
+R2 Ser1655Pro 0.87 → 0.03. SGE class means LOF/missense/no-change 0.80/0.74/0.56 → 0.86/0.58/0.46;
+between-site variance share 96% → 93%.

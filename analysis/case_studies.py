@@ -230,6 +230,9 @@ def main():
     ap.add_argument("--glm_root", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--window", type=int, default=75)
+    ap.add_argument("--run", default="split_position",
+                    help="model replacing the position-grouped model (e.g. split_position_multigene); the "
+                         "training labels shown are those of the BRCA position split, identical in both")
     args = ap.parse_args()
     glm = os.path.expanduser(args.glm_root)
     os.makedirs(args.out, exist_ok=True)
@@ -242,6 +245,7 @@ def main():
     models, rows, all_snv = {}, [], []
     for case in CASES:
         cid, _, gene, vcf, run, split_dir, _ = case
+        run = args.run if run == "split_position" else run
         if run not in models:
             models[run] = load_model(os.path.join(glm, "runs", run), "zhihan1996/DNABERT-2-117M",
                                      "7bce263b15377fc15361f52cfab88f8b586abda0", "cuda")
@@ -265,19 +269,19 @@ def main():
     sge["pos"] = sge.vcf.str.split("-").str[1].astype(int)
     sge["consequence"] = [tx.annotate(p, v.split("-")[3])[0] for p, v in zip(sge.pos, sge.vcf)]
     sge["group"] = sge.consequence.map(GROUP)
-    sge["model"] = predict(*models["split_position"], sge.sequence.values, "cuda")
+    sge["model"] = predict(*models[args.run], sge.sequence.values, "cuda")
     sge["cadd"] = sge.vcf.map(cadd)
     sge["neg_sge"] = -sge.sge_score
     g = {c: between_share(sge, c) for c in ["model", "cadd", "neg_sge"]}
     print("\nSGE: share of variance explained by position (between-site):", {k: round(v, 3) for k, v in g.items()})
     print(sge.groupby("group")[["model", "cadd", "sge_score"]].mean().round(3))
     sge.drop(columns="sequence").to_csv(os.path.join(args.out, "sge_position_model.csv"), index=False)
-    plot_global(sge, g, args.out)
+    plot_global(sge, g, args.out, "multi-gene" if "multigene" in args.run else "position split")
 
 
-def plot_global(sge, shares, out):
+def plot_global(sge, shares, out, model_label="position split"):
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.4, 2.9), gridspec_kw={"width_ratios": [1, 1.5], "wspace": 0.55})
-    names = {"model": "DNABERT-2\n(position split)", "cadd": "CADD v1.7", "neg_sge": "SGE assay\n(ground truth)"}
+    names = {"model": f"DNABERT-2\n({model_label})", "cadd": "CADD v1.7", "neg_sge": "SGE assay\n(ground truth)"}
     y = np.arange(3)[::-1]
     vals = [shares[k] for k in names]
     a1.barh(y, vals, height=0.55, color=[BLUE, GREY, INK2])
