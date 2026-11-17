@@ -245,7 +245,9 @@ def main():
     models, rows, all_snv = {}, [], []
     for case in CASES:
         cid, _, gene, vcf, run, split_dir, _ = case
-        run = args.run if run == "split_position" else run
+        if run == "split_position" and args.run != run:
+            run = args.run  # titles describe the BRCA-only outcome: keep only the variant name
+            case = (cid, case[1].split(":")[0] + f" ({run} model)", gene, vcf, run, split_dir, case[6])
         if run not in models:
             models[run] = load_model(os.path.join(glm, "runs", run), "zhihan1996/DNABERT-2-117M",
                                      "7bce263b15377fc15361f52cfab88f8b586abda0", "cuda")

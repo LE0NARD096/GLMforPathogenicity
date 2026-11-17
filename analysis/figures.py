@@ -264,13 +264,98 @@ def fig5(res, out):
     return t
 
 
+def fig6(res, data, out):
+    """Multi-gene training: per-class accuracy on the identical BRCA1/2 test set + per-gene gain over nearest label."""
+    from compare_multigene import nearest_train
+    t = pd.read_csv(os.path.join(res, "multigene_vs_brcaonly_by_consequence.csv")).sort_values("multi-gene acc")
+    m = pd.read_csv(os.path.join(res, "split_position_multigene_predictions_annotated.csv"), low_memory=False)
+    tr = pd.read_csv(os.path.join(data, "split_position_multigene", "train_annotation.csv"), low_memory=False)
+    m["dist"], m["nn"] = nearest_train(m, tr)
+    v = m[m.kind == "variant"]
+    g = v.groupby("gene").apply(lambda d: pd.Series({"model": (d.pred == d.label).mean(),
+                                                    "nearest": (d.nn == d.label).mean()}), include_groups=False)
+    g["n_train"] = tr[tr.kind == "variant"].groupby("gene").size()
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(8.6, 3.4), gridspec_kw={"width_ratios": [1, 1.1], "wspace": 0.45})
+    y = np.arange(len(t))
+    names = {"splice_site": "canonical splice", "splice_region": "splice region", "wildtype": "wild-type window"}
+    for yi, r in zip(y, t.itertuples()):
+        a1.plot([r[4], r[5]], [yi, yi], color=LIGHT, lw=2.5, zorder=1)
+    a1.scatter(t["BRCA-only acc"], y, color=GREY, s=28, zorder=2, label="BRCA1/2 only")
+    a1.scatter(t["multi-gene acc"], y, color=BLUE, s=34, zorder=3, label="+ 12 HBOC genes")
+    a1.set_yticks(y, [f"{names.get(c, c)} (n={n})" for c, n in zip(t.consequence, t.n)])
+    a1.set_xlabel("accuracy, identical BRCA1/2 test set")
+    a1.set_title("Training on more genes")
+    a1.legend(loc="lower right", fontsize=7.5)
+    a1.grid(axis="y", visible=False)
+
+    gain = g.model - g.nearest
+    a2.scatter(g.n_train, gain, color=[ORANGE if x in ("BRCA1", "BRCA2") else BLUE for x in g.index], s=30, zorder=3)
+    for gene, r in g.iterrows():
+        a2.annotate(gene, (r.n_train, r.model - r.nearest), xytext=(4, 2), textcoords="offset points", fontsize=7, color=INK2)
+    a2.set_xscale("log")
+    a2.set_xticks([250, 500, 1000, 2000, 4000], ["250", "500", "1,000", "2,000", "4,000"])
+    a2.xaxis.set_minor_formatter(plt.NullFormatter())
+    a2.axhline(0, color=INK2, lw=0.8)
+    a2.set_xlabel("labelled training variants in the gene (log)")
+    a2.set_ylabel("model accuracy − nearest-label copy")
+    a2.set_title("Gain over neighbour labels grows with annotation")
+    save(fig, out, "fig6_multigene")
+    return g.assign(gain=gain)
+
+
+def fig7(res, data, out):
+    """ROC-AUC of every predictor on identical variants, leakage-controlled multi-gene test set and BRCA1 SGE."""
+    from rebuttal_numbers import load
+    scores = os.path.join(data, "scores")
+    mv = pd.read_csv(os.path.join(scores, "myvariant_revel_alphamissense_multigene.csv"))[["vcf", "revel", "alphamissense"]]
+    m = load(res, scores, "split_position_multigene", mv)
+    sge = load(res, scores, "sge_multigene", None)
+    seen = pd.concat([pd.read_csv(os.path.join(data, "split_position_multigene", f"{x}_annotation.csv"), usecols=["vcf"])
+                      for x in ["train", "dev"]]).vcf
+    sge = sge[~sge.vcf.isin(seen)]  # SNVs never seen in training/validation
+    brca = m.gene.isin(["BRCA1", "BRCA2"])
+    full = lambda d: d.cadd_phred.notna() & d.gpn_msa.notna()
+    mis = lambda d: full(d) & (d.consequence == "missense") & d.revel.notna() & d.alphamissense.notna()
+    sets = [("BRCA1/2 SNVs", m[brca & full(m)]), ("12 new genes, SNVs", m[~brca & full(m)]),
+            ("BRCA1/2 + new genes,\nmissense", m[mis(m)]), ("BRCA1 SGE missense\n(functional assay)", sge[mis(sge)])]
+    tools = [("fine-tuned DNABERT-2 (multi-gene)", "prob", BLUE), ("GPN-MSA (zero-shot DNA LM)", "neg_gpn_msa", AQUA),
+             ("CADD v1.7", "cadd_phred", GREY), ("REVEL", "revel", "#b5b4af"), ("AlphaMissense", "alphamissense", INK2)]
+    fig, ax = plt.subplots(figsize=(8.2, 3.3))
+    w = 0.16
+    rows = []
+    for i, (sname, d) in enumerate(sets):
+        for j, (tname, col, c) in enumerate(tools):
+            if "SNVs" in sname and col in ("revel", "alphamissense"):
+                continue
+            a = roc_auc_score(d.label, d[col])
+            lo, hi = boot_auc(d.label, d[col])
+            x = i + (j - 2) * w
+            ax.bar(x, a - 0.5, bottom=0.5, width=w * 0.9, color=c, label=tname if i == 2 else None)
+            ax.errorbar(x, a, yerr=[[a - lo], [hi - a]], fmt="none", ecolor=INK, elinewidth=0.8)
+            rows.append((sname.replace("\n", " "), tname, len(d), a, lo, hi))
+    ax.set_xticks(range(len(sets)), [f"{s}\n(n={len(d)})" for s, d in sets], fontsize=8)
+    ax.set_ylim(0.5, 1.02)
+    ax.set_ylabel("ROC-AUC (95% CI)")
+    ax.set_title("All predictors on identical variants (position-grouped test set)")
+    ax.legend(ncol=5, fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.22))
+    ax.grid(axis="x", visible=False)
+    save(fig, out, "fig7_tools_same_variants")
+    return pd.DataFrame(rows, columns=["set", "tool", "n", "auc", "lo", "hi"])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", required=True)
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--only", nargs="*", help="e.g. fig6 fig7")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
+    if args.only:
+        for f in args.only:
+            print(globals()[f](args.results, args.data, args.out).round(3).to_string())
+        return
     ann = os.path.join(args.data, "hf_glm_for_BRCA_annotation.csv")
     print(fig1(args.results, args.data, ann, args.out).round(3).to_string())
     print(fig2(args.results, args.out).round(3).to_string())
