@@ -163,8 +163,8 @@ def selective(d, score, thr):
     return cov, np.cumsum(correct) / np.arange(1, len(d) + 1)
 
 
-def fig3(res, out):
-    t = pd.read_csv(os.path.join(res, "temporal_repro_predictions_annotated.csv"))
+def fig3(res, out, run="temporal_multigene"):
+    t = pd.read_csv(os.path.join(res, f"{run}_predictions_annotated.csv"))
     fig, ax = plt.subplots(figsize=(6.4, 3.4))
     stats = {}
     for cohort, color, lab in [("former_VUS", BLUE, "Former VUS, reclassified after 2024-12"),
@@ -193,8 +193,8 @@ def fig3(res, out):
     return stats
 
 
-def fig4(res, out):
-    t = pd.read_csv(os.path.join(res, "temporal_repro_predictions_annotated.csv"))
+def fig4(res, out, run="temporal_multigene"):
+    t = pd.read_csv(os.path.join(res, f"{run}_predictions_annotated.csv"))
     cov = pd.Series({
         "DNABERT-2": 1.0,
         "CADD v1.7\n(precomputed SNVs)": t.cadd_phred.notna().mean(),
@@ -354,7 +354,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     if args.only:
         for f in args.only:
-            print(globals()[f](args.results, args.data, args.out).round(3).to_string())
+            r = globals()[f](args.results, args.out) if f in ("fig3", "fig4") else globals()[f](args.results, args.data, args.out)
+            print(r)
         return
     ann = os.path.join(args.data, "hf_glm_for_BRCA_annotation.csv")
     print(fig1(args.results, args.data, ann, args.out).round(3).to_string())
