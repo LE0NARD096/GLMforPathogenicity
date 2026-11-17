@@ -17,6 +17,7 @@ or pass absolute paths.
 | 3, 6 | `evaluate.py` | Metrics with bootstrap 95% CI, subgroup error analysis, comparison with tools on the same variants | R2 #5-6, R3 |
 | – | `figures.py` | Rebuttal figures (evaluation ladder, rule comparison, confidence triage, coverage, SGE) | all |
 | 7 | `build_multigene_dataset.py`, `compare_multigene.py` | Multi-gene (HBOC panel) dataset, position-grouped split; BRCA-only vs multi-gene on the identical BRCA test set | R1 #2, R2 |
+| R | `fetch_snv_scores.py`, `rebuttal_numbers.py` | GPN-MSA + CADD for any SNV set; numbers quoted in the rebuttal (tools on identical variants, expert-panel subset, benign vs WT, calibration) | R1 #1, #3; R2 |
 | – | `case_studies.py` | In-silico saturation mutagenesis around selected variants vs training labels, CADD, SGE; position-vs-allele variance test | R1 #3, R2 |
 | – | `predict.py` | Inference with a fine-tuned model on any CSV of 500bp sequences | – |
 | – | `common.py` | Shared loaders, metrics, bootstrap | – |
