@@ -22,6 +22,7 @@ or pass absolute paths.
 | – | `case_highlight.py` | Highlight case for the rebuttal (BRCA1 c.5333-6T>G vs benign c.5333-11G>A): original and multi-gene model vs CADD and GPN-MSA, ±40 bp mutagenesis | R2 #1–2 |
 | – | `temporal_overlap.py` | Post-release set: same-position overlap with training variants, accuracy by distance, nearest-label copy and consequence rule per cohort and class | R2 #1–2 |
 | – | `export_temporal_table.py` | Supplementary Table S1: every post-release variant with ClinVar classification then and now, both models' scores and calls, and CADD/GPN-MSA/REVEL/AlphaMissense | R2 #1–2, R3 #5 |
+| – | `export_variant_review.py` | Review workbook (not in the letter): post-2024-12 variants scored by the multi-gene model; model right where tools miss, every model error with data-driven contributing factors | – |
 | – | `predict.py` | Inference with a fine-tuned model on any CSV of 500bp sequences | – |
 | – | `common.py` | Shared loaders, metrics, bootstrap | – |
 
