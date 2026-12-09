@@ -20,6 +20,7 @@ or pass absolute paths.
 | R | `fetch_snv_scores.py`, `rebuttal_numbers.py` | GPN-MSA + CADD for any SNV set; numbers quoted in the rebuttal (tools on identical variants, expert-panel subset, benign vs WT, calibration) | R1 #1, #3; R2 |
 | – | `case_studies.py` | In-silico saturation mutagenesis around selected variants vs training labels, CADD, SGE; position-vs-allele variance test | R1 #3, R2 |
 | – | `case_highlight.py` | Highlight case for the rebuttal (BRCA1 c.5333-6T>G vs benign c.5333-11G>A): original and multi-gene model vs CADD and GPN-MSA, ±40 bp mutagenesis | R2 #1–2 |
+| – | `temporal_overlap.py` | Post-release set: same-position overlap with training variants, accuracy by distance, nearest-label copy and consequence rule per cohort and class | R2 #1–2 |
 | – | `predict.py` | Inference with a fine-tuned model on any CSV of 500bp sequences | – |
 | – | `common.py` | Shared loaders, metrics, bootstrap | – |
 
